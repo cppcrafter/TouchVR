@@ -9,9 +9,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
+import android.hardware.display.DisplayManager;
 import android.hardware.SensorManager;
 import android.opengl.GLSurfaceView;
 import android.os.Build;
@@ -31,17 +29,23 @@ import android.widget.*;
 import android.os.Handler;
 import android.os.Looper;
 
-public final class MainActivity extends Activity implements SensorEventListener {
+public final class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 14;
     private VrMonoRecorder screenRecorder;
     private static final int BACKGROUND = 0xff0b0b0d, CARD = 0xff19191e;
     private static final int TEXT = 0xfff1f0f3, SECONDARY = 0xffb6b4c2, ACCENT = 0xffb49bff;
     private SharedPreferences prefs;
     private SensorManager sensorManager;
-    private Sensor rotationSensor;
-    private final float[] rotation = new float[16];
-    private final float[] landscape = new float[16];
-    private final float[] glOrientation = new float[16];
+    private SpatialHeadTracker headTracker;
+    private DisplayManager displays;
+    private final DisplayManager.DisplayListener vrDisplayListener=new DisplayManager.DisplayListener(){
+        @Override public void onDisplayAdded(int id){}
+        @Override public void onDisplayRemoved(int id){}
+        @Override public void onDisplayChanged(int id){
+            if(inVr&&active&&headTracker!=null&&display().getDisplayId()==id&&cameraRotation!=display().getRotation())
+                startTracker();
+        }
+    };
     private boolean active, inVr, pendingEnter, glResumed;
     private volatile int cameraGeneration;
     private int cameraRotation = -1;
@@ -92,7 +96,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         diagonalTenths = Math.max(40, Math.min(90, prefs.getInt("diagonal", Math.round(estimateDiagonal() * 10))));
         medium = prefs.getBoolean("medium", false);
         sensorManager = getSystemService(SensorManager.class);
-        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        displays=getSystemService(DisplayManager.class);
         String savedLanguage=prefs.getString("touch-language","");
         if(TouchLanguage.valid(savedLanguage))language=savedLanguage;
         showMenu();
@@ -380,9 +384,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void beginVr() {
         if (inVr || !hasCamera()) return;
         if(!active){resumeEnter=true;return;}
-        if (rotationSensor == null) {
+        if (!SpatialHeadTracker.supported(sensorManager)) {
             new AlertDialog.Builder(this).setTitle(tr("Нет датчика ориентации","Orientation sensor unavailable","Sensor de orientação indisponível","Sensor orientasi tidak tersedia"))
-                    .setMessage(tr("Для VR нужен датчик Android Rotation Vector.","VR requires an Android Rotation Vector sensor.","O modo VR exige um sensor Android Rotation Vector.","VR memerlukan sensor Android Rotation Vector."))
+                    .setMessage(tr("Для VR нужен датчик ориентации или гироскоп.","VR requires an orientation sensor or gyroscope.","O modo VR exige um sensor de orientação ou giroscópio.","VR memerlukan sensor orientasi atau giroskop."))
                     .setPositiveButton(tr("Понятно","OK","OK","Oke"),null).show();
             return;
         }
@@ -399,7 +403,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         scene.setEnvironmentListener(id->{
             if(id>=0&&id<=3)prefs.edit().putInt("vr-environment",id).apply();
         });
-        scene.setPhoneMode(phoneDisplayEnabled());
+        boolean phone=phoneDisplayEnabled();
+        scene.setPhoneMode(phone);
+        headTracker=new SpatialHeadTracker(sensorManager,display().getRotation(),!phone);
+        scene.setHeadTracker(headTracker);
+        if(displays!=null)displays.registerDisplayListener(vrDisplayListener,ui);
         scene.setInputMode(inputMode());
         scene.setLanguage(language);
         scene.setLibraryActions(()->runOnUiThread(()->{if(inVr)endVr();}),
@@ -556,8 +564,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void resumeVr() {
         if (!active || !inVr || gl == null) return;
         if (!glResumed) {gl.onResume(); glResumed = true;}
-        sensorManager.unregisterListener(this);
-        if(rotationSensor!=null)sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_FASTEST);
+        if(headTracker!=null)headTracker.resume();
     }
 
     private void startTracker() {
@@ -567,11 +574,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (tracker != null && cameraRotation == dr) return;
         stopTracker();
         cameraRotation = dr;
+        if(headTracker!=null&&headTracker.setDisplayRotation(dr)&&scene!=null)scene.recenter();
         applyAlignment(dr);
         final int token = ++cameraGeneration;
         final VRRenderer target = scene;
+        final SpatialHeadTracker spatial=headTracker;
         tracker = new HandTracker(this, medium, hand -> {
             if(token != cameraGeneration)return;
+            if(spatial!=null)spatial.setHand(hand);
             target.setHand(HandAlignment.apply(hand,alignX,alignY));
             CalRequest request=calibration;
             if(request!=null && request.generation==token) {
@@ -584,6 +594,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }));
         tracker.setLanguage(language);
         tracker.setHandEnabled(inputMode()!=1);
+        if(spatial!=null&&!phoneDisplayEnabled())tracker.setHeadFrameListener((image,angle,fx,fy,w,h,realtime)->{
+            if(token==cameraGeneration)spatial.cameraFrame(image,angle,fx,fy,w,h,realtime);
+        });
         if(inputMode()!=0)tracker.setMarkerListener((x,y,z)->{
             if(token!=cameraGeneration)return;
             if(Float.isFinite(x)&&Float.isFinite(y)&&Float.isFinite(z))target.setMarker(x,y,z);
@@ -600,6 +613,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             HandTracker previous=tracker;tracker=null;previous.close();
         }
         cameraRotation = -1;
+        if(headTracker!=null)headTracker.resetCameraTrack();
         if (scene != null) {scene.resetHandTracking();scene.clearMarker();}
     }
 
@@ -608,7 +622,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         releasePad();
         inVr = false;
         calibrateOnEntry=false;
-        sensorManager.unregisterListener(this);
+        closeHeadTracker();
         if (glResumed && gl != null) gl.onPause();
         glResumed=false;
         stopTracker();
@@ -637,7 +651,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         releasePad();
         active = false;
         if(browser!=null)browser.pause(true);
-        sensorManager.unregisterListener(this);
+        if(headTracker!=null)headTracker.suspend();
         if (glResumed && gl != null) {gl.onPause(); glResumed = false;}
         stopTracker();
         if (currentToast != null) currentToast.cancel();
@@ -649,7 +663,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if(browser!=null){browser.close();browser=null;}
         stopTracker();
         ui.removeCallbacksAndMessages(null);
-        sensorManager.unregisterListener(this);
+        closeHeadTracker();
         super.onDestroy();
     }
 
@@ -673,25 +687,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         else super.onBackPressed();
     }
 
-    @Override public void onSensorChanged(SensorEvent event) {
-        if (!inVr || scene == null || event.sensor != rotationSensor) return;
-        SensorManager.getRotationMatrixFromVector(rotation, event.values);
-
-        int x, y;
-        switch (display().getRotation()) {
-            case Surface.ROTATION_90: x=SensorManager.AXIS_Y; y=SensorManager.AXIS_MINUS_X; break;
-            case Surface.ROTATION_180: x=SensorManager.AXIS_MINUS_X; y=SensorManager.AXIS_MINUS_Y; break;
-            case Surface.ROTATION_270: x=SensorManager.AXIS_MINUS_Y; y=SensorManager.AXIS_X; break;
-            default: x=SensorManager.AXIS_X; y=SensorManager.AXIS_Y;
-        }
-        if (SensorManager.remapCoordinateSystem(rotation,x,y,landscape)) {
-            // SensorManager writes a row-major device-to-world rotation; OpenGL expects columns.
-            android.opengl.Matrix.transposeM(glOrientation, 0, landscape, 0);
-            scene.setHead(glOrientation);
-        }
+    private void closeHeadTracker(){
+        if(displays!=null)displays.unregisterDisplayListener(vrDisplayListener);
+        if(headTracker!=null){headTracker.close();headTracker=null;}
     }
-
-    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     private void immersive(boolean vr) {
         View decor = getWindow().getDecorView();

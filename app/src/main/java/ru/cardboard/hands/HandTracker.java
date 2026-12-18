@@ -103,6 +103,12 @@ final class HandTracker implements AutoCloseable {
     }
     interface MarkerListener { void position(float x,float y,float z); }
     private volatile MarkerListener markerListener;
+    interface HeadFrameListener {
+        void frame(Image image,int rotation,float fx,float fy,int width,int height,boolean realtime);
+    }
+    private HeadFrameListener headFrameListener;
+    private boolean timestampRealtime;
+    void setHeadFrameListener(HeadFrameListener listener){headFrameListener=listener;}
     private final AtomicBoolean markerBusy = new AtomicBoolean();
     private final ExecutorService markerWorker = Executors.newSingleThreadExecutor(r ->
         new Thread(() -> {
@@ -247,6 +253,8 @@ final class HandTracker implements AutoCloseable {
             imageWidth = rotation % 180 == 0 ? size.getWidth() : size.getHeight();
             imageHeight = rotation % 180 == 0 ? size.getHeight() : size.getWidth();
             calibrate(selected, size);
+            Integer timestampSource=selected.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
+            timestampRealtime=timestampSource!=null&&timestampSource==CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME;
             reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
             reader.setOnImageAvailableListener(this::onImage, cameraHandler);
             final Size picked = size;
@@ -378,6 +386,8 @@ final class HandTracker implements AutoCloseable {
         try { image = source.acquireLatestImage(); }
         catch (IllegalStateException ignored) { return; }
         if (image == null) return;
+        if(!closed.get()&&headFrameListener!=null)
+            headFrameListener.frame(image,rotation,fx,fy,imageWidth,imageHeight,timestampRealtime);
         long now = System.nanoTime();
         // Leave room for Camera2 callback jitter around the nominal 15/20 fps period.
         // Otherwise a healthy camera can lose every second frame despite idle inference.

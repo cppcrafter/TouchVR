@@ -154,7 +154,9 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
     private boolean tableMode(){return mode==LAB;}
     private boolean tableInteractive(){return mode==LAB;}
     private final float ipd;
-    private volatile HeadPose head;
+    private volatile SpatialHeadTracker headTracker;
+    private final float[] measuredHead=new float[16], predictedHead=new float[16], headOffset=new float[3];
+    void setHeadTracker(SpatialHeadTracker tracker){headTracker=tracker;}
     private volatile Hand hand;
     private Hand gestureHand;
     private static final class Card {
@@ -220,16 +222,6 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
     private volatile float displayWidthMm, fovDegrees=66f;
     private boolean ready;
 
-    private static final class HeadPose {
-        final float[] rotation;
-        HeadPose(float[] rotation) {
-            this.rotation=Arrays.copyOf(rotation,16);
-            // A pose setter can also be handed a matrix containing translation.
-            this.rotation[3]=this.rotation[7]=this.rotation[11]=0;
-            this.rotation[12]=this.rotation[13]=this.rotation[14]=0;
-            this.rotation[15]=1;
-        }
-    }
     private static final class Hand {
         final float[] xyz; final long at;
         Hand(float[] xyz) { this.xyz = xyz; at = System.nanoTime(); }
@@ -247,12 +239,6 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
         Matrix.setIdentityM(relative, 0);
         selectWindowPose();
         Matrix.setIdentityM(referenceInv, 0);
-    }
-    /** Column-major matrix taking the landscape-aligned device into sensor world. */
-    public void setHead(float[] orientation) {
-        if(orientation==null||orientation.length<16)return;
-        for(int i=0;i<12;i++)if(!Float.isFinite(orientation[i]))return;
-        head=new HeadPose(orientation);
     }
     /** Camera-local coordinates in meters, +X right, +Y up, -Z forward. */
     public void setHand(float[] xyz) {
@@ -325,7 +311,7 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
         long now = System.nanoTime();
         float dt = frameAt == 0 ? 1f / 60f : Math.min(.050f, Math.max(0f, (now - frameAt) * 1e-9f));
         frameAt = now;
-        updateOrientation();
+        updateOrientation(android.os.SystemClock.elapsedRealtimeNanos());
         updateHand(now);
         updateInput(now);
         if(padBack.getAndSet(false)&&mode!=LIBRARY){
@@ -396,12 +382,14 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
         GLES30.glBindVertexArray(0);
     }
 
-    private void updateOrientation() {
-        HeadPose latest = head;
-        if (latest == null) return;
+    private void updateOrientation(long now) {
+        SpatialHeadTracker tracker=headTracker;
+        if(tracker==null||!tracker.sample(measuredHead,predictedHead,headOffset,now))return;
         boolean reset = recenterRequested.getAndSet(false);
         if (reset || !referenceSet) {
-            Matrix.transposeM(referenceInv, 0, latest.rotation, 0);
+            tracker.recenter(measuredHead);
+            Arrays.fill(headOffset,0f);
+            Matrix.transposeM(referenceInv, 0, measuredHead, 0);
             referenceSet = true;
             Arrays.fill(windowPlaced,false);
             panelPose=windowPoses[mode];
@@ -414,8 +402,11 @@ public final class VRRenderer implements GLSurfaceView.Renderer {
             if(gesture.isDown())gesture.cancelUntilRelease();
             drawing.end();drawingWithPinch=false;resetAim();
         }
-        Matrix.multiplyMM(relative, 0, referenceInv, 0, latest.rotation, 0);
-
+        Matrix.multiplyMM(relative,0,referenceInv,0,predictedHead,0);
+        if(!phoneMode){
+            VRSpatial.translationInReference(relative,referenceInv,headOffset[0],headOffset[1],headOffset[2]);
+            HeadMotion.clampRoom(relative);
+        }
     }
     private void updateHand(long now) {
         if(handResetRequested.getAndSet(false)){
