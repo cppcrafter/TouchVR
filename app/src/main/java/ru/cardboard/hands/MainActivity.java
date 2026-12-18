@@ -118,19 +118,7 @@ public final class MainActivity extends Activity {
         hero.setOrientation(LinearLayout.VERTICAL);hero.setGravity(Gravity.TOP);
         hero.setPadding(dp(17),dp(12),dp(16),dp(12));
         left.addView(hero);
-        TextView title=label(getString(R.string.app_name),36,TEXT);
-        title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        LinearLayout brand=new LinearLayout(this);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView icon=new android.widget.ImageView(this);
-        icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams iconBounds=new LinearLayout.LayoutParams(dp(40),dp(40));
-        iconBounds.setMarginEnd(dp(10));
-        brand.addView(icon,iconBounds);
-        brand.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        hero.addView(brand);space(hero,6);
+        hero.addView(appBrand(36,40));space(hero,6);
         permission=label("",12,SECONDARY);hero.addView(permission);
         hero.addView(button("Telegram ↗",false,this::openTelegram),new LinearLayout.LayoutParams(-1,dp(42)));
         hero.addView(button(tr("Язык","Language","Idioma","Bahasa"),false,()->chooseLanguage(false)),new LinearLayout.LayoutParams(-1,dp(42)));
@@ -154,7 +142,59 @@ public final class MainActivity extends Activity {
         options.addView(button(tr("Настройки","Settings","Configurações","Setelan"),false,this::setupSettings),new LinearLayout.LayoutParams(-1,dp(43)));
         space(options,6);
         options.addView(button(tr("Трекинг и калибровка","Tracking & calibration","Rastreamento e calibração","Pelacakan dan kalibrasi"),false,this::trackingAndCenter),new LinearLayout.LayoutParams(-1,dp(43)));
+        space(options,6);
+        options.addView(button(tr("О приложении","About","Sobre o app","Tentang aplikasi"),
+                false,this::showAbout),new LinearLayout.LayoutParams(-1,dp(43)));
         setContentView(shell);refreshPermission();
+    }
+
+    private LinearLayout appBrand(int textSize,int iconSize) {
+        LinearLayout brand=new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon=new ImageView(this);
+        icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams iconBounds=new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize));
+        iconBounds.setMarginEnd(dp(10));
+        brand.addView(icon,iconBounds);
+        TextView title=label(getString(R.string.app_name),textSize,TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        brand.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        return brand;
+    }
+
+    private void showAbout() {
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(22),dp(8),dp(22),dp(10));
+        scroll.addView(panel);
+        panel.addView(appBrand(26,48));
+        space(panel,10);
+        panel.addView(label(tr(
+            "TouchVR превращает телефон Android в VR-систему для Cardboard: камера отслеживает руки, а в виртуальной комнате можно открывать окна, рисовать и играть в песочнице HandLab.",
+            "TouchVR turns an Android phone into a Cardboard VR system: the camera tracks your hands, so you can open windows, draw, and play in the HandLab sandbox.",
+            "TouchVR transforma um celular Android em um sistema de RV para Cardboard: a câmera rastreia suas mãos para abrir janelas, desenhar e brincar no ambiente HandLab.",
+            "TouchVR mengubah ponsel Android menjadi sistem VR untuk Cardboard. Kamera melacak tangan untuk membuka jendela, menggambar, dan bermain di HandLab."
+        ),14,SECONDARY));
+        space(panel,12);
+        panel.addView(label(tr("Создатель","Creator","Criador","Kreator"),15,ACCENT));
+        panel.addView(label(tr("Денис","Denis","Denis","Denis")+" (@cppcrafter)",14,TEXT));
+        space(panel,12);
+        panel.addView(label(tr("Отдельные благодарности","Special thanks","Agradecimentos especiais","Terima kasih khusus"),15,ACCENT));
+        panel.addView(label("GPT 6.3 Astra",14,TEXT));
+        panel.addView(label(tr("Разработал большинство функций","Developed most features",
+                "Desenvolveu a maioria dos recursos","Mengembangkan sebagian besar fitur"),13,SECONDARY));
+        space(panel,6);
+        panel.addView(label("Roman PhoneMR (@pixelsbs_dev)",14,TEXT));
+        panel.addView(label(tr("Разработал 6DoF","Developed 6DoF",
+                "Desenvolveu o 6DoF","Mengembangkan 6DoF"),13,SECONDARY));
+        new AlertDialog.Builder(this)
+            .setTitle(tr("О приложении","About","Sobre o app","Tentang aplikasi"))
+            .setView(scroll)
+            .setPositiveButton(tr("Закрыть","Close","Fechar","Tutup"),null)
+            .show();
     }
 
     private void trackingAndCenter() {
