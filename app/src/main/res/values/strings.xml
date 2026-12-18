@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">TouchVR</string>
+    <string name="ipd_mm">IPD  %1$d мм</string>
+    <string name="ipd_setting">Межзрачковое расстояние в миллиметрах</string>
+    <style name="LabTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#B49BFF</item>
+        <item name="android:windowBackground">#0B0B0D</item>
+        <item name="android:statusBarColor">#0B0B0D</item>
+        <item name="android:navigationBarColor">#0B0B0D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">never</item>
+    </style>
+</resources>

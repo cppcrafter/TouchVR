@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+def arm64Compact = providers.gradleProperty('touchvrArm64').map { it.toBoolean() }.orElse(false).get()
+def compactNative = arm64Compact || providers.gradleProperty('touchvrCompact').map { it.toBoolean() }.orElse(false).get()
+
+android {
+    namespace 'ru.cardboard.hands'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        applicationId 'ru.cardboard.hands'
+        minSdk 24
+        targetSdk 34
+        versionCode 22
+        versionName '1.19.0'
+        ndk {
+            abiFilters 'arm64-v8a'
+            if (!arm64Compact) abiFilters 'armeabi-v7a'
+        }
+    }
+
+    // Optional persistent debug key for repeatable updates from the same builder.
+    def debugKey = System.getenv('HANDSLAB_DEBUG_KEYSTORE')
+    if (debugKey != null && !debugKey.isEmpty()) {
+        signingConfigs.debug.storeFile = file(debugKey)
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    if (compactNative) {
+        packaging {
+            jniLibs { useLegacyPackaging = true }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources {
+        noCompress += ['task']
+    }
+}
+dependencies {
+    implementation 'com.google.mediapipe:tasks-vision:0.10.21'
+}
