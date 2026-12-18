@@ -1,0 +1,28 @@
+name: One-time TouchVR source import
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    if: github.repository == 'cppcrafter/TouchVR' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Commit the checked TouchVR sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f touchvr-source-import.zip
+          echo '34394b155f5274efc4d87518183ff6f0f2f87745c41fa1ac10cf16b603075c3e  touchvr-source-import.zip' | sha256sum -c -
+          unzip -oq touchvr-source-import.zip -x '.github/workflows/*'
+          mkdir -p ci
+          unzip -p touchvr-source-import.zip .github/workflows/build.yml > ci/build.yml
+          chmod +x gradlew
+          git rm touchvr-source-import.zip
+          git add --all
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Import TouchVR Android 1.19.0 sources'
+          git push origin HEAD:main
